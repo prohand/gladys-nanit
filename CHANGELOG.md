@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-02
+
 ### Added
 
 - First version of the Nanit integration, created from the Gladys JavaScript template.
@@ -30,4 +32,5 @@ the notes of the version's GitHub Release.
 
 - The template's example devices, weather driver and their tests.
 
-[Unreleased]: https://github.com/prohand/gladys-nanit/commits/main
+[Unreleased]: https://github.com/prohand/gladys-nanit/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/prohand/gladys-nanit/releases/tag/v1.1.0
