@@ -2,76 +2,110 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { validateWidgetContent } from '@gladysassistant/integration-sdk';
 import { createFakeGladys } from '@gladysassistant/integration-sdk/testing';
-import { buildDiscoveredDevices } from '../src/devices/index.js';
-import { simulateLanSession } from '../src/devices/plug.js';
-import { DEMO_STATUS_WIDGET, WIDGETS, refreshWidgets } from '../src/widgets.js';
-import { normalizeConfig } from '../src/config.js';
+import { registerHandlers } from '../src/app.js';
+import { SESSION_KEYS } from '../src/config.js';
+import { FEATURE, cameraIds } from '../src/devices/camera.js';
+import { REQUEST_TYPE } from '../src/nanit/protobuf.js';
+import { NURSERY_WIDGET, timeAgo } from '../src/widgets.js';
+import {
+  BABY,
+  FakeClock,
+  FakeNanitApi,
+  cameraReply,
+  createFakeWebSocket,
+  flush,
+  makeToken,
+} from './helpers.js';
 
-const gladys = createFakeGladys();
-const config = normalizeConfig();
-const demoStatus = WIDGETS[DEMO_STATUS_WIDGET];
+async function setup() {
+  const clock = new FakeClock();
+  const api = new FakeNanitApi(clock);
+  api.events[BABY.uid] = [{ type: 'MOTION', time: clock.now() / 1000 - 120 }];
+  const WebSocket = createFakeWebSocket({ reply: cameraReply });
+  const gladys = createFakeGladys({
+    config: {
+      email: 'parent@example.com',
+      password: 'secret',
+      [SESSION_KEYS.ACCESS_TOKEN]: makeToken('a', clock.now()),
+      [SESSION_KEYS.REFRESH_TOKEN]: 'r',
+      [SESSION_KEYS.EMAIL]: 'parent@example.com',
+    },
+  });
+  const hub = registerHandlers(gladys, { api, WebSocket, timers: clock, now: clock.now });
+  await gladys.connect();
+  await flush();
+  const ids = cameraIds(gladys, BABY.cameraUid);
+  return { gladys, hub, ids, ws: WebSocket.instances[0] };
+}
 
-// What the SDK passes to onWidgetGet, plus the config index.js adds.
-const getContent = (cfg = config) =>
-  demoStatus.get(gladys, { settings: {}, language: 'en', units: 'metric', config: cfg });
-
-test('the demo_status content is rendered exactly as sent', async () => {
-  // [] = nothing the core would drop, truncate or trim to the content budget.
-  assert.deepEqual(validateWidgetContent(await getContent()), []);
-});
-
-test('the degraded plug connection content is valid too', async () => {
-  simulateLanSession(false);
-  try {
-    const content = await getContent();
-    assert.deepEqual(validateWidgetContent(content), []);
-    const status = content.components.find((component) => component.type === 'status');
-    assert.ok(
-      status.items.some((item) => item.color === 'warning'),
-      'degraded shows a warning',
-    );
-  } finally {
-    simulateLanSession(true);
-  }
-});
-
-test('the live tiles reference features the integration publishes', async () => {
-  const featureIds = new Set(
-    buildDiscoveredDevices(gladys, config).flatMap((device) =>
-      device.features.map((feature) => feature.external_id),
-    ),
-  );
-  const liveTiles = (await getContent()).components.filter((c) => c.device_feature);
-  assert.ok(liveTiles.length > 0, 'the template demonstrates a device-bound tile');
-  for (const tile of liveTiles) {
-    assert.ok(featureIds.has(tile.device_feature), `unknown feature ${tile.device_feature}`);
-  }
-});
-
-test('every button action of the content is handled and answers a short toast', async () => {
-  const buttons = (await getContent()).components.filter((c) => c.type === 'button' && c.action);
-  assert.ok(buttons.length > 0, 'the template demonstrates a widget action');
-  for (const { action } of buttons) {
-    const message = await demoStatus.action(gladys, {
-      actionKey: action.key,
-      params: action.params ?? {},
-      settings: {},
-      config,
+test('the nursery widget content is rendered exactly as sent, in every language', async () => {
+  const { gladys, hub, ids } = await setup();
+  for (const language of ['en', 'fr', 'de', 'es']) {
+    const { data } = await gladys.fake.widgetGet(NURSERY_WIDGET, {
+      settings: { camera: ids.device },
+      language,
     });
-    assert.ok(message.en, 'the toast carries at least the mandatory `en` text');
-    assert.ok(message.en.length <= 200, 'toasts are capped at 200 characters');
+    // [] = nothing the core would drop, truncate or trim to the content budget.
+    assert.deepEqual(validateWidgetContent(data.content), [], language);
   }
+  hub.stop();
 });
 
-test('an unknown widget action fails, so the user sees the error', async () => {
-  await assert.rejects(
-    demoStatus.action(gladys, { actionKey: 'unknown', params: {}, settings: {}, config }),
-    /Unknown widget action/,
+test('the widget shows live tiles and the camera status', async () => {
+  const { gladys, hub, ids } = await setup();
+  const { data } = await gladys.fake.widgetGet(NURSERY_WIDGET, {
+    settings: { camera: ids.device },
+    language: 'fr',
+  });
+  const { components } = data.content;
+  assert.deepEqual(
+    components.filter((c) => c.type === 'value').map((c) => c.device_feature),
+    [ids.feature(FEATURE.TEMPERATURE), ids.feature(FEATURE.HUMIDITY)],
   );
+  const status = components.find((c) => c.type === 'status').items;
+  assert.deepEqual(
+    status.map((item) => [item.label, item.value]),
+    [
+      ['Caméra', 'En ligne'],
+      ['Veilleuse', 'Éteinte'],
+      ['Dernier mouvement', 'il y a 2 min'],
+      ['Dernier son', 'Aucun récemment'],
+    ],
+  );
+  hub.stop();
 });
 
-test('refreshWidgets nudges every widget', () => {
-  const fresh = createFakeGladys();
-  refreshWidgets(fresh);
-  assert.deepEqual(fresh.fake.widgetRefreshes, Object.keys(WIDGETS));
+test('without a chosen camera the widget explains what to do', async () => {
+  const { gladys, hub } = await setup();
+  const { data } = await gladys.fake.widgetGet(NURSERY_WIDGET, { settings: {}, language: 'es' });
+  assert.deepEqual(validateWidgetContent(data.content), []);
+  assert.match(data.content.components[0].text, /Elija una cámara Nanit/);
+  hub.stop();
+});
+
+test('the widget buttons drive the night light and the camera power', async () => {
+  const { gladys, hub, ids, ws } = await setup();
+  const settings = { camera: ids.device };
+  const result = await gladys.fake.widgetAction(
+    NURSERY_WIDGET,
+    'night_light',
+    { on: true },
+    { settings },
+  );
+  assert.equal(result.success, true);
+  assert.deepEqual(ws.requests(REQUEST_TYPE.PUT_CONTROL).at(-1).control, { night_light: 1 });
+  await gladys.fake.widgetAction(NURSERY_WIDGET, 'camera_power', { on: false }, { settings });
+  assert.deepEqual(ws.requests(REQUEST_TYPE.PUT_SETTINGS).at(-1).settings, { sleep_mode: true });
+  const unknown = await gladys.fake.widgetAction(NURSERY_WIDGET, 'nope', {}, { settings });
+  assert.equal(unknown.success, false);
+  // The status rows changed: open dashboards are nudged.
+  assert.ok(gladys.fake.widgetRefreshes.includes(NURSERY_WIDGET));
+  hub.stop();
+});
+
+test('timeAgo reads in minutes, then hours', () => {
+  const now = 10_000_000;
+  assert.equal(timeAgo(now / 1000 - 300, now, 'en'), '5 min ago');
+  assert.equal(timeAgo(now / 1000 - 7200, now, 'de'), 'vor 2 Std.');
+  assert.equal(timeAgo(now / 1000 - 60, now, 'xx'), '1 min ago');
 });

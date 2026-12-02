@@ -2,92 +2,106 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createFakeGladys } from '@gladysassistant/integration-sdk/testing';
-import { DEVICE_BLUEPRINTS } from '../src/devices/index.js';
-import { MOTION_DETECTED_TRIGGER, motionSensor } from '../src/devices/motionSensor.js';
-import { SCENE_ACTIONS } from '../src/scenes.js';
-import { normalizeConfig } from '../src/config.js';
+import { registerHandlers } from '../src/app.js';
+import { SESSION_KEYS } from '../src/config.js';
+import { cameraIds } from '../src/devices/camera.js';
+import { REQUEST_TYPE } from '../src/nanit/protobuf.js';
+import {
+  BABY,
+  FakeClock,
+  FakeNanitApi,
+  cameraReply,
+  createFakeWebSocket,
+  flush,
+  makeToken,
+} from './helpers.js';
 
 const manifest = JSON.parse(
   await readFile(new URL('../gladys-assistant-integration.json', import.meta.url), 'utf8'),
 );
-const config = normalizeConfig();
 
-const declarationOf = (list, key) => manifest[list].find((entry) => entry.key === key);
-const keysOf = (list) => (list ?? []).map((entry) => entry.key);
-const deviceIdOf = (gladys, key) =>
-  DEVICE_BLUEPRINTS.find((bp) => bp.key === key).deviceExternalId(gladys);
-
-// Let the async interval callback run to completion.
-const flush = () => new Promise((resolve) => setImmediate(resolve));
-
-test('the motion sensor fires one motion_detected event per detection, none on the clear', async (t) => {
-  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
-  const gladys = createFakeGladys();
-  const stopPush = motionSensor.startPush(gladys, config);
-  try {
-    t.mock.timers.tick(60_000);
-    await flush();
-    assert.equal(gladys.fake.sceneEvents.length, 1, 'one detection, one event');
-    assert.equal(gladys.fake.sceneEvents[0].key, MOTION_DETECTED_TRIGGER);
-    assert.equal(gladys.fake.states.at(-1).state, 1, 'the state is still published');
-
-    t.mock.timers.tick(10_000);
-    await flush();
-    assert.equal(gladys.fake.states.at(-1).state, 0, 'the detection is cleared');
-    assert.equal(gladys.fake.sceneEvents.length, 1, 'the clear fires no event');
-  } finally {
-    stopPush();
-  }
-});
-
-test('motion_detected data only carries keys the trigger declares', async (t) => {
-  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
-  const gladys = createFakeGladys();
-  const stopPush = motionSensor.startPush(gladys, config);
-  try {
-    t.mock.timers.tick(60_000);
-    await flush();
-  } finally {
-    stopPush();
-  }
-  const [{ data }] = gladys.fake.sceneEvents;
-  const trigger = declarationOf('scene_triggers', MOTION_DETECTED_TRIGGER);
-  // The core keeps the `fields` keys (filters) and the `variables` keys
-  // (exposed to the scene): any other key would be silently dropped.
-  const declared = [...keysOf(trigger.fields), ...keysOf(trigger.variables)];
-  for (const [key, value] of Object.entries(data)) {
-    assert.ok(declared.includes(key), `data.${key} is not declared, the core would drop it`);
-    assert.ok(value === null || typeof value !== 'object', `data.${key} must be a primitive`);
-  }
-  // A `"source": "devices"` filter stores a device external_id.
-  assert.equal(data.device, deviceIdOf(gladys, 'motion-sensor'));
-  const targets = trigger.fields.find((field) => field.key === 'target').options;
-  assert.ok(
-    targets.some((option) => option.value === data.target),
-    `data.target "${data.target}" must be one of the filter options`,
-  );
-});
-
-test('identify_device signals the chosen device and returns the declared outputs', async () => {
-  const gladys = createFakeGladys();
-  const outputs = await SCENE_ACTIONS.identify_device(gladys, {
-    fields: { device: deviceIdOf(gladys, 'light') },
-    config,
+async function setup() {
+  const clock = new FakeClock();
+  const WebSocket = createFakeWebSocket({ reply: cameraReply });
+  const gladys = createFakeGladys({
+    config: {
+      email: 'parent@example.com',
+      password: 'secret',
+      [SESSION_KEYS.ACCESS_TOKEN]: makeToken('a', clock.now()),
+      [SESSION_KEYS.REFRESH_TOKEN]: 'r',
+      [SESSION_KEYS.EMAIL]: 'parent@example.com',
+    },
   });
-  assert.deepEqual(outputs, { signalled: true });
-  const declared = keysOf(declarationOf('scene_actions', 'identify_device').outputs);
-  for (const key of Object.keys(outputs)) {
-    assert.ok(declared.includes(key), `output "${key}" is not declared, the core would drop it`);
-  }
+  const hub = registerHandlers(gladys, {
+    api: new FakeNanitApi(clock),
+    WebSocket,
+    timers: clock,
+    now: clock.now,
+  });
+  await gladys.connect();
+  await flush();
+  return {
+    gladys,
+    hub,
+    ws: WebSocket.instances[0],
+    camera: cameraIds(gladys, BABY.cameraUid).device,
+  };
+}
+
+const outputsOf = (key) =>
+  manifest.scene_actions.find((action) => action.key === key).outputs.map((o) => o.key);
+
+test('set_night_light turns the night light on at a brightness, then off', async () => {
+  const { gladys, hub, ws, camera } = await setup();
+  const on = await gladys.fake.sceneAction('set_night_light', {
+    camera,
+    state: 'on',
+    brightness: 30,
+  });
+  assert.deepEqual(on, { success: true, data: { outputs: { night_light: true, brightness: 30 } } });
+  assert.deepEqual(Object.keys(on.data.outputs), outputsOf('set_night_light'));
+  assert.deepEqual(ws.requests(REQUEST_TYPE.PUT_SETTINGS).at(-1).settings, {
+    night_light_brightness: 30,
+  });
+  assert.deepEqual(ws.requests(REQUEST_TYPE.PUT_CONTROL).at(-1).control, { night_light: 1 });
+
+  const off = await gladys.fake.sceneAction('set_night_light', { camera, state: 'off' });
+  assert.equal(off.data.outputs.night_light, false);
+  assert.deepEqual(ws.requests(REQUEST_TYPE.PUT_CONTROL).at(-1).control, { night_light: 0 });
+  hub.stop();
 });
 
-test('identify_device reports a device that cannot signal itself through its output', async () => {
-  // Not a failure: a scene action is never a condition, the scene author
-  // gates the following actions on the output instead.
-  const gladys = createFakeGladys();
-  const outputs = await SCENE_ACTIONS.identify_device(gladys, {
-    fields: { device: deviceIdOf(gladys, 'weather-station') },
-    config,
-  });
-  assert.deepEqual(outputs, { signalled: false });
+test('set_camera_power puts the camera to sleep and wakes it up', async () => {
+  const { gladys, hub, ws, camera } = await setup();
+  const asleep = await gladys.fake.sceneAction('set_camera_power', { camera, state: 'off' });
+  assert.deepEqual(asleep.data.outputs, { camera_on: false });
+  assert.deepEqual(ws.requests(REQUEST_TYPE.PUT_SETTINGS).at(-1).settings, { sleep_mode: true });
+  const awake = await gladys.fake.sceneAction('set_camera_power', { camera, state: 'on' });
+  assert.deepEqual(awake.data.outputs, { camera_on: true });
+  assert.deepEqual(Object.keys(awake.data.outputs), outputsOf('set_camera_power'));
+  hub.stop();
+});
+
+test('refresh_readings returns the fresh sensor values', async () => {
+  const { gladys, hub, camera } = await setup();
+  const result = await gladys.fake.sceneAction('refresh_readings', { camera });
+  assert.deepEqual(result.data.outputs, { temperature: 21.5, humidity: 48.2, light: 12 });
+  assert.deepEqual(Object.keys(result.data.outputs), outputsOf('refresh_readings'));
+  hub.stop();
+});
+
+test('an unknown camera fails the action only', async () => {
+  const { gladys, hub } = await setup();
+  const result = await gladys.fake.sceneAction('refresh_readings', { camera: 'ext:x:nope' });
+  assert.equal(result.success, false);
+  assert.match(result.error, /Unknown Nanit camera/);
+  hub.stop();
+});
+
+test('no scene event is fired by an action (no loops)', async () => {
+  const { gladys, hub, camera } = await setup();
+  await gladys.fake.sceneAction('set_night_light', { camera, state: 'on' });
+  await gladys.fake.sceneAction('set_camera_power', { camera, state: 'off' });
+  assert.equal(gladys.fake.sceneEvents.length, 0);
+  hub.stop();
 });

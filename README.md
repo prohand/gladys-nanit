@@ -1,8 +1,8 @@
 # Nanit
 
-Babyphones Nanit
+Nanit baby monitors in Gladys: nursery temperature, humidity and light level, motion and sound detection, night light and camera power, through the Nanit cloud.
 
-_Intégration Nanit pour Gladys Assistant._
+_Babyphones Nanit dans Gladys : température, humidité, mouvements, sons et veilleuse de la chambre._
 
 An external integration for [Gladys Assistant](https://gladysassistant.com), built with the official SDK [`@gladysassistant/integration-sdk`](https://github.com/GladysAssistant/integration-sdk-js) (`^0.16.1`), from the [official JavaScript template](https://github.com/GladysAssistant/integration-template-js).
 
