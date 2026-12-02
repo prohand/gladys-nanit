@@ -1,125 +1,160 @@
 // -----------------------------------------------------------------------------
-// Device type: CAMERA
-// Illustrates the camera image channel of the SDK (v0.5.0+). A camera is a
-// regular device carrying a `camera`/`image` feature; its images travel
-// through a DEDICATED channel, never through publishState — out of the states
-// history and of the 300 states/minute rate limit.
+// Device type: NANIT CAMERA (baby monitor).
 //
-// Two complementary paths, both using the `image/jpg;base64,...` format
-// (≤ 150 KB per image):
-//   - PUSH: publish a periodic snapshot with `publishCameraImage`
-//     (max 12 images/minute per device — the continuous video stream is out
-//     of scope);
-//   - PULL: answer `onGetImage` with a FRESH capture when Gladys asks for one
-//     (live view of the dashboard widget, chat intent "show me the camera").
-//     The ack is awaited under 15 s instead of the standard 5 s, so an
-//     ffmpeg-style capture fits.
+// One Gladys device per camera of the Nanit account. Its external id is built
+// from the camera uid Nanit gives the hardware (never from the baby's name,
+// which the user can change in the app):
+//   ext:<selector>:nanit-camera:<camera_uid>
+//
+// Features, as in the Home Assistant Nanit integration:
+//   - temperature, humidity, light level of the nursery (pushed by the camera);
+//   - motion and sound detection (Nanit cloud events, kept "on" 5 minutes);
+//   - the night light (on/off and brightness);
+//   - the camera power: 1 = awake, 0 = asleep (Nanit "sleep mode").
 // -----------------------------------------------------------------------------
 
 import {
-  createLogger,
   DEVICE_FEATURE_CATEGORIES,
   DEVICE_FEATURE_TYPES,
+  DEVICE_FEATURE_UNITS,
 } from '@gladysassistant/integration-sdk';
 
-const DEVICE_TYPE = 'camera';
+export const DEVICE_TYPE = 'nanit-camera';
 
-const logger = createLogger({ name: DEVICE_TYPE });
+// Feature keys: part of the external ids, so never renamed.
+export const FEATURE = {
+  TEMPERATURE: 'temperature',
+  HUMIDITY: 'humidity',
+  LIGHT: 'light',
+  MOTION: 'motion',
+  SOUND: 'sound',
+  NIGHT_LIGHT: 'night-light',
+  NIGHT_LIGHT_BRIGHTNESS: 'night-light-brightness',
+  CAMERA_POWER: 'camera-power',
+};
 
-// Unique id coming from the external platform (simulated here).
-const PLATFORM_DEVICE_ID = 'cam-5fb214';
-
-const FEATURE = { IMAGE: 'image' };
-
-// How often the PUSH path publishes a snapshot. Stay well under the limit of
-// 12 images/minute per device (i.e. at most one every 5 s).
-const SNAPSHOT_INTERVAL_MS = 60_000;
-
-// A tiny valid JPEG (1×1 pixel), used to simulate the camera sensor. In a real
-// integration you would NOT embed an image in the code: captureSnapshot()
-// below is where you talk to the actual camera.
-const PLACEHOLDER_JPEG_BASE64 =
-  '/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRof' +
-  'Hh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwh' +
-  'MjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAAR' +
-  'CAABAAEDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAA' +
-  'AgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkK' +
-  'FhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWG' +
-  'h4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl' +
-  '5ufo6erx8vP09fb3+Pn6/9oADAMBAAIRAxEAPwCwooor8/P3E//Z';
-
-/**
- * Capture one frame from the camera and return it in the SDK image format.
- * @returns {Promise<string>} `image/jpg;base64,...` string, ≤ 150 KB.
- */
-async function captureSnapshot() {
-  // ------------------------------------------------------------------ //
-  // DO THE WORK: grab a real frame from your camera.
-  // e.g. const jpeg = await fetch(`http://${cameraIp}/snapshot.jpg`)
-  //        .then((r) => r.arrayBuffer());
-  //      return `image/jpg;base64,${Buffer.from(jpeg).toString('base64')}`;
-  // or spawn ffmpeg on an RTSP stream and collect one frame.
-  // Keep the result under 150 KB (downscale/re-encode if needed).
-  // ------------------------------------------------------------------ //
-  return `image/jpg;base64,${PLACEHOLDER_JPEG_BASE64}`;
+export function cameraIds(gladys, cameraUid) {
+  return gladys.externalIds(DEVICE_TYPE, cameraUid);
 }
 
-export const camera = {
-  key: DEVICE_TYPE,
+/**
+ * The camera uid behind a device external id, or null when the device is not
+ * a Nanit camera of this integration.
+ */
+export function cameraUidFromExternalId(gladys, externalId) {
+  const prefix = gladys.externalId(`${DEVICE_TYPE}:`);
+  if (typeof externalId !== 'string' || !externalId.startsWith(prefix)) return null;
+  const uid = externalId.slice(prefix.length);
+  return uid && !uid.includes(':') ? uid : null;
+}
 
-  deviceExternalId(gladys) {
-    return gladys.externalIds(DEVICE_TYPE, PLATFORM_DEVICE_ID).device;
-  },
+/** The feature key behind a feature external id of a camera device. */
+export function featureKeyFromExternalId(deviceExternalId, featureExternalId) {
+  const prefix = `${deviceExternalId}:`;
+  return featureExternalId?.startsWith(prefix) ? featureExternalId.slice(prefix.length) : null;
+}
 
-  buildDevice(gladys) {
-    const ids = gladys.externalIds(DEVICE_TYPE, PLATFORM_DEVICE_ID);
-    return {
-      name: 'Entrance camera',
-      external_id: ids.device,
-      features: [
-        {
-          name: 'Image',
-          external_id: ids.feature(FEATURE.IMAGE),
-          category: DEVICE_FEATURE_CATEGORIES.CAMERA,
-          type: DEVICE_FEATURE_TYPES.CAMERA.IMAGE,
-          // No range for an image (nor for a text feature), but Gladys still
-          // requires min and max: 0/0.
-          min: 0,
-          max: 0,
-          read_only: true,
-          has_feedback: false,
-          // Images never go through the states history.
-          keep_history: false,
-        },
-      ],
-    };
-  },
+function feature(ids, key, name, fields) {
+  return {
+    name,
+    external_id: ids.feature(key),
+    read_only: true,
+    has_feedback: false,
+    keep_history: true,
+    ...fields,
+  };
+}
 
-  // PULL path: Gladys needs a FRESH image right now (dashboard live view,
-  // chat intent). Resolve the capture; the SDK acks it back as `data.image`.
-  // Signature: (gladys, { device, config }) — this demo needs none of it.
-  async onGetImage() {
-    logger.info('onGetImage -> capturing a fresh frame');
-    return captureSnapshot();
-  },
+/**
+ * The discovery payload of one camera.
+ * @param {{ uid: string, name: string, cameraUid: string }} baby
+ */
+export function buildCameraDevice(gladys, baby) {
+  const ids = cameraIds(gladys, baby.cameraUid);
+  const binarySensor = { type: DEVICE_FEATURE_TYPES.SENSOR.BINARY, min: 0, max: 1 };
+  return {
+    name: `Nanit ${baby.name}`,
+    external_id: ids.device,
+    // Values arrive by push (camera WebSocket) and by the integration's own
+    // event poll: Gladys never needs to poll this device.
+    should_poll: false,
+    params: [{ name: 'baby_uid', value: baby.uid }],
+    features: [
+      feature(ids, FEATURE.TEMPERATURE, 'Temperature', {
+        category: DEVICE_FEATURE_CATEGORIES.TEMPERATURE_SENSOR,
+        type: DEVICE_FEATURE_TYPES.SENSOR.DECIMAL,
+        unit: DEVICE_FEATURE_UNITS.CELSIUS,
+        min: -40,
+        max: 85,
+      }),
+      feature(ids, FEATURE.HUMIDITY, 'Humidity', {
+        category: DEVICE_FEATURE_CATEGORIES.HUMIDITY_SENSOR,
+        type: DEVICE_FEATURE_TYPES.SENSOR.DECIMAL,
+        unit: DEVICE_FEATURE_UNITS.PERCENT,
+        min: 0,
+        max: 100,
+      }),
+      feature(ids, FEATURE.LIGHT, 'Light level', {
+        category: DEVICE_FEATURE_CATEGORIES.LIGHT_SENSOR,
+        type: DEVICE_FEATURE_TYPES.SENSOR.DECIMAL,
+        unit: DEVICE_FEATURE_UNITS.LUX,
+        min: 0,
+        max: 10000,
+      }),
+      feature(ids, FEATURE.MOTION, 'Motion', {
+        category: DEVICE_FEATURE_CATEGORIES.MOTION_SENSOR,
+        ...binarySensor,
+      }),
+      feature(ids, FEATURE.SOUND, 'Sound', {
+        category: DEVICE_FEATURE_CATEGORIES.NOISE_SENSOR,
+        ...binarySensor,
+      }),
+      feature(ids, FEATURE.NIGHT_LIGHT, 'Night light', {
+        category: DEVICE_FEATURE_CATEGORIES.LIGHT,
+        type: DEVICE_FEATURE_TYPES.LIGHT.BINARY,
+        min: 0,
+        max: 1,
+        read_only: false,
+        has_feedback: true,
+      }),
+      feature(ids, FEATURE.NIGHT_LIGHT_BRIGHTNESS, 'Night light brightness', {
+        category: DEVICE_FEATURE_CATEGORIES.LIGHT,
+        type: DEVICE_FEATURE_TYPES.LIGHT.BRIGHTNESS,
+        unit: DEVICE_FEATURE_UNITS.PERCENT,
+        min: 0,
+        max: 100,
+        read_only: false,
+        has_feedback: true,
+      }),
+      feature(ids, FEATURE.CAMERA_POWER, 'Camera on', {
+        category: DEVICE_FEATURE_CATEGORIES.SWITCH,
+        type: DEVICE_FEATURE_TYPES.SWITCH.BINARY,
+        min: 0,
+        max: 1,
+        read_only: false,
+        has_feedback: true,
+      }),
+    ],
+  };
+}
 
-  // PUSH path: publish a periodic snapshot so the dashboard widget stays
-  // up to date even when nobody asked. Same startPush/cleanup contract as the
-  // motion sensor.
-  startPush(gladys) {
-    const ids = gladys.externalIds(DEVICE_TYPE, PLATFORM_DEVICE_ID);
-    logger.info('Starting the periodic snapshot loop...');
-
-    const interval = setInterval(async () => {
-      try {
-        const image = await captureSnapshot();
-        await gladys.publishCameraImage(ids.device, image);
-      } catch (e) {
-        logger.error('publishCameraImage failed', e);
-      }
-    }, SNAPSHOT_INTERVAL_MS);
-
-    // Return a cleanup function, called on disconnection.
-    return () => clearInterval(interval);
-  },
-};
+/**
+ * The feature states a camera state stands for (unknown values are left out).
+ * @param {object} state merged camera state (see NanitHub)
+ */
+export function cameraStates(gladys, cameraUid, state) {
+  const ids = cameraIds(gladys, cameraUid);
+  const values = {
+    [FEATURE.TEMPERATURE]: state.temperature,
+    [FEATURE.HUMIDITY]: state.humidity,
+    [FEATURE.LIGHT]: state.light,
+    [FEATURE.MOTION]: state.motion === undefined ? undefined : state.motion ? 1 : 0,
+    [FEATURE.SOUND]: state.sound === undefined ? undefined : state.sound ? 1 : 0,
+    [FEATURE.NIGHT_LIGHT]: state.nightLight === undefined ? undefined : state.nightLight ? 1 : 0,
+    [FEATURE.NIGHT_LIGHT_BRIGHTNESS]: state.nightLightBrightness,
+    [FEATURE.CAMERA_POWER]: state.sleepMode === undefined ? undefined : state.sleepMode ? 0 : 1,
+  };
+  return Object.entries(values)
+    .filter(([, value]) => Number.isFinite(value))
+    .map(([key, value]) => ({ device_feature_external_id: ids.feature(key), state: value }));
+}

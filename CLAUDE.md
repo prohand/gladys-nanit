@@ -31,16 +31,20 @@ pushing.
 ## Architecture
 
 ```
-index.js                          SDK wiring only: handlers registered before connect()
-src/devices/index.js              registry of the device blueprints + dispatch helpers
-src/devices/<type>.js             one device type per file (buildDevice, onPoll, onSetValue...)
+index.js                          entry point: creates the SDK client, registerHandlers(), connect()
+src/app.js                        SDK wiring (handlers registered before connect()), shared with the tests
+src/hub.js                        NanitHub: session, cameras, cloud events poll, commands
+src/nanit/api.js                  Nanit cloud REST client (login + MFA, token refresh, babies, events)
+src/nanit/cameraSocket.js         WebSocket session with one camera (cloud relay), push values, commands
+src/nanit/protobuf.js             hand-written protobuf codec of the camera messages (no dependency)
+src/devices/camera.js             the camera device: features, external ids, states
+src/devices/index.js              device registry + the scene triggers its devices fire
 src/scenes.js                     scene action handlers (manifest `scene_actions`)
 src/widgets.js                    dashboard widget handlers (manifest `widgets`)
-src/config.js                     DEFAULT_CONFIG (mirrors the manifest defaults) + normalization
-src/weather.js                    example driver (Open-Meteo)
+src/config.js                     DEFAULT_CONFIG (mirrors the manifest defaults) + session keys
 gladys-assistant-integration.json manifest: name, config_schema, actions, image...
-docs/en.md, docs/fr.md            user documentation, re-hosted by Gladys (mandatory)
-test/                             node --test, against the SDK's fake Gladys (integration-sdk/testing)
+docs/en.md, fr.md, de.md, es.md   user documentation, re-hosted by Gladys (mandatory)
+test/                             node --test, against the SDK's fake Gladys + fake Nanit (test/helpers.js)
 .github/scripts/release.mjs       release helpers (manifest bump, changelog), tested in test/
 ```
 

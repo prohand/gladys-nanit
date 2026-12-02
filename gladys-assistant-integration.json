@@ -3,101 +3,122 @@
   "type": "device",
   "name": "Nanit",
   "description": {
-    "en": "Babyphones Nanit",
-    "fr": "Intégration Nanit pour Gladys Assistant.",
-    "de": "Nanit-Integration für Gladys Assistant.",
-    "es": "Integración de Nanit para Gladys Assistant."
+    "en": "Nanit baby monitors: nursery temperature, humidity, motion, sound and night light.",
+    "fr": "Babyphones Nanit : température, humidité, mouvements, sons et veilleuse de la chambre.",
+    "de": "Nanit-Babyphones: Temperatur, Luftfeuchte, Bewegung, Geräusche und Nachtlicht.",
+    "es": "Vigilabebés Nanit: temperatura, humedad, movimiento, sonido y luz nocturna del cuarto."
   },
   "version": "1.0.0",
   "docker_image": "ghcr.io/prohand/gladys-nanit:1.0.0",
   "gladys_version": ">=5.1.0",
   "cover_image": "https://raw.githubusercontent.com/prohand/gladys-nanit/main/cover.png",
   "categories": ["services", "security"],
-  "transports": ["local", "cloud"],
+  "transports": ["cloud"],
   "config_schema": [
     {
       "key": "intro",
       "type": "section",
-      "label": { "en": "Getting started", "fr": "Pour commencer" },
+      "label": {
+        "en": "Your Nanit account",
+        "fr": "Votre compte Nanit",
+        "de": "Ihr Nanit-Konto",
+        "es": "Su cuenta Nanit"
+      },
       "description": {
-        "en": "The demo weather station reads real data from the free Open-Meteo API: pick the coordinates to observe. No account, no API key.",
-        "fr": "La station météo de démonstration lit de vraies données via l'API gratuite Open-Meteo : choisissez les coordonnées à observer. Pas de compte, pas de clé d'API."
+        "en": "Enter the e-mail and password of your Nanit app account, then save. Click \"Send a verification code\": Nanit sends a code by SMS or e-mail. Enter it in \"Validate the verification code\". Your cameras then show up in the Discovery tab.",
+        "fr": "Saisissez l'e-mail et le mot de passe de votre compte de l'application Nanit, puis enregistrez. Cliquez sur « Envoyer un code de vérification » : Nanit envoie un code par SMS ou e-mail. Saisissez-le dans « Valider le code de vérification ». Vos caméras apparaissent ensuite dans l'onglet Découverte.",
+        "de": "Geben Sie die E-Mail und das Passwort Ihres Nanit-App-Kontos ein und speichern Sie. Klicken Sie auf „Bestätigungscode senden“: Nanit sendet einen Code per SMS oder E-Mail. Geben Sie ihn unter „Bestätigungscode prüfen“ ein. Ihre Kameras erscheinen dann im Tab Erkennung.",
+        "es": "Introduzca el correo y la contraseña de su cuenta de la aplicación Nanit y guarde. Pulse «Enviar un código de verificación»: Nanit envía un código por SMS o correo. Introdúzcalo en «Validar el código de verificación». Sus cámaras aparecen luego en la pestaña Descubrimiento."
       },
       "links": [
         {
-          "url": "https://open-meteo.com/en/docs",
-          "label": { "en": "Open-Meteo documentation", "fr": "Documentation Open-Meteo" }
+          "url": "https://www.nanit.com",
+          "label": {
+            "en": "Nanit website",
+            "fr": "Site de Nanit",
+            "de": "Nanit-Website",
+            "es": "Sitio de Nanit"
+          }
         }
       ]
     },
     {
-      "key": "latitude",
-      "type": "number",
-      "label": { "en": "Latitude", "fr": "Latitude" },
-      "description": {
-        "en": "Latitude used for the demo weather sensor.",
-        "fr": "Latitude utilisée par le capteur météo de démonstration."
+      "key": "email",
+      "type": "string",
+      "label": {
+        "en": "Nanit e-mail",
+        "fr": "E-mail Nanit",
+        "de": "Nanit-E-Mail",
+        "es": "Correo de Nanit"
       },
-      "placeholder": { "en": "e.g. 48.8566", "fr": "ex. 48.8566" },
-      "required": true,
-      "default": 48.8566,
-      "min": -90,
-      "max": 90
+      "description": {
+        "en": "The e-mail you sign in to the Nanit app with.",
+        "fr": "L'e-mail avec lequel vous vous connectez à l'application Nanit.",
+        "de": "Die E-Mail, mit der Sie sich in der Nanit-App anmelden.",
+        "es": "El correo con el que inicia sesión en la aplicación Nanit."
+      },
+      "placeholder": {
+        "en": "e.g. parent@example.com",
+        "fr": "ex. parent@example.com",
+        "de": "z. B. eltern@example.com",
+        "es": "p. ej. padres@example.com"
+      },
+      "required": true
     },
     {
-      "key": "longitude",
-      "type": "number",
-      "label": { "en": "Longitude", "fr": "Longitude" },
-      "description": {
-        "en": "Longitude used for the demo weather sensor.",
-        "fr": "Longitude utilisée par le capteur météo de démonstration."
+      "key": "password",
+      "type": "secret",
+      "label": {
+        "en": "Nanit password",
+        "fr": "Mot de passe Nanit",
+        "de": "Nanit-Passwort",
+        "es": "Contraseña de Nanit"
       },
-      "placeholder": { "en": "e.g. 2.3522", "fr": "ex. 2.3522" },
-      "required": true,
-      "default": 2.3522,
-      "min": -180,
-      "max": 180
-    },
-    {
-      "key": "unit",
-      "type": "select",
-      "label": { "en": "Temperature unit", "fr": "Unité de température" },
-      "required": false,
-      "default": "celsius",
-      "options": [
-        { "value": "celsius", "label": { "en": "Celsius", "fr": "Celsius" } },
-        { "value": "fahrenheit", "label": { "en": "Fahrenheit", "fr": "Fahrenheit" } }
-      ]
-    },
-    {
-      "key": "poll_frequency",
-      "type": "number",
-      "label": { "en": "Refresh interval (s)", "fr": "Intervalle de rafraîchissement (s)" },
       "description": {
-        "en": "How often sensors are polled, in seconds (one minute minimum).",
-        "fr": "Fréquence d'interrogation des capteurs, en secondes (une minute minimum)."
+        "en": "Stored in Gladys and only sent to Nanit.",
+        "fr": "Stocké dans Gladys et envoyé uniquement à Nanit.",
+        "de": "In Gladys gespeichert und nur an Nanit gesendet.",
+        "es": "Guardada en Gladys y enviada solo a Nanit."
       },
-      "required": false,
-      "default": 300,
-      "min": 60,
-      "max": 3600
+      "required": true
     }
   ],
   "actions": [
     {
-      "key": "test_weather",
-      "label": { "en": "Test the weather provider", "fr": "Tester le fournisseur météo" },
+      "key": "request_code",
+      "label": {
+        "en": "Send a verification code",
+        "fr": "Envoyer un code de vérification",
+        "de": "Bestätigungscode senden",
+        "es": "Enviar un código de verificación"
+      },
       "timeout_seconds": 30
     },
     {
-      "key": "identify",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
+      "key": "verify_code",
+      "label": {
+        "en": "Validate the verification code",
+        "fr": "Valider le code de vérification",
+        "de": "Bestätigungscode prüfen",
+        "es": "Validar el código de verificación"
+      },
+      "timeout_seconds": 30,
       "fields": [
         {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
+          "key": "code",
+          "type": "string",
+          "label": {
+            "en": "Code received",
+            "fr": "Code reçu",
+            "de": "Erhaltener Code",
+            "es": "Código recibido"
+          },
+          "placeholder": {
+            "en": "e.g. 123456",
+            "fr": "ex. 123456",
+            "de": "z. B. 123456",
+            "es": "p. ej. 123456"
+          },
           "required": true
         }
       ]
@@ -106,74 +127,426 @@
   "scene_triggers": [
     {
       "key": "motion_detected",
-      "label": { "en": "Motion detected", "fr": "Mouvement détecté" },
+      "label": {
+        "en": "Motion detected by a Nanit camera",
+        "fr": "Mouvement détecté par une caméra Nanit",
+        "de": "Bewegung von einer Nanit-Kamera erkannt",
+        "es": "Movimiento detectado por una cámara Nanit"
+      },
       "description": {
-        "en": "A demo motion sensor saw a person or an animal move.",
-        "fr": "Un détecteur de démonstration a vu bouger une personne ou un animal."
+        "en": "Nanit reported motion in the nursery.",
+        "fr": "Nanit a signalé un mouvement dans la chambre.",
+        "de": "Nanit hat eine Bewegung im Kinderzimmer gemeldet.",
+        "es": "Nanit ha señalado un movimiento en el cuarto."
       },
       "fields": [
         {
-          "key": "device",
+          "key": "camera",
           "type": "select",
           "source": "devices",
-          "label": { "en": "Sensor", "fr": "Détecteur" }
+          "label": {
+            "en": "Camera",
+            "fr": "Caméra",
+            "de": "Kamera",
+            "es": "Cámara"
+          }
+        }
+      ],
+      "variables": [
+        {
+          "key": "time",
+          "type": "string",
+          "label": {
+            "en": "Event time (ISO)",
+            "fr": "Heure de l'événement (ISO)",
+            "de": "Zeitpunkt des Ereignisses (ISO)",
+            "es": "Hora del evento (ISO)"
+          }
+        }
+      ]
+    },
+    {
+      "key": "sound_detected",
+      "label": {
+        "en": "Sound detected by a Nanit camera",
+        "fr": "Son détecté par une caméra Nanit",
+        "de": "Geräusch von einer Nanit-Kamera erkannt",
+        "es": "Sonido detectado por una cámara Nanit"
+      },
+      "description": {
+        "en": "Nanit reported a sound in the nursery (crying...).",
+        "fr": "Nanit a signalé un son dans la chambre (pleurs...).",
+        "de": "Nanit hat ein Geräusch im Kinderzimmer gemeldet (Weinen...).",
+        "es": "Nanit ha señalado un sonido en el cuarto (llanto...)."
+      },
+      "fields": [
+        {
+          "key": "camera",
+          "type": "select",
+          "source": "devices",
+          "label": {
+            "en": "Camera",
+            "fr": "Caméra",
+            "de": "Kamera",
+            "es": "Cámara"
+          }
+        }
+      ],
+      "variables": [
+        {
+          "key": "time",
+          "type": "string",
+          "label": {
+            "en": "Event time (ISO)",
+            "fr": "Heure de l'événement (ISO)",
+            "de": "Zeitpunkt des Ereignisses (ISO)",
+            "es": "Hora del evento (ISO)"
+          }
+        }
+      ]
+    },
+    {
+      "key": "camera_connection_changed",
+      "label": {
+        "en": "Nanit camera online or offline",
+        "fr": "Caméra Nanit en ligne ou hors ligne",
+        "de": "Nanit-Kamera online oder offline",
+        "es": "Cámara Nanit en línea o sin conexión"
+      },
+      "description": {
+        "en": "A camera became reachable again, or stayed unreachable for 2 minutes.",
+        "fr": "Une caméra est de nouveau joignable, ou injoignable depuis 2 minutes.",
+        "de": "Eine Kamera ist wieder erreichbar oder seit 2 Minuten nicht erreichbar.",
+        "es": "Una cámara vuelve a estar disponible, o lleva 2 minutos sin conexión."
+      },
+      "fields": [
+        {
+          "key": "camera",
+          "type": "select",
+          "source": "devices",
+          "label": {
+            "en": "Camera",
+            "fr": "Caméra",
+            "de": "Kamera",
+            "es": "Cámara"
+          }
         },
         {
-          "key": "target",
+          "key": "state",
           "type": "multi_select",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" },
+          "label": {
+            "en": "New state",
+            "fr": "Nouvel état",
+            "de": "Neuer Zustand",
+            "es": "Nuevo estado"
+          },
           "options": [
-            { "value": "person", "label": { "en": "Person", "fr": "Personne" } },
-            { "value": "animal", "label": { "en": "Animal", "fr": "Animal" } }
+            {
+              "value": "online",
+              "label": {
+                "en": "Online",
+                "fr": "En ligne",
+                "de": "Online",
+                "es": "En línea"
+              }
+            },
+            {
+              "value": "offline",
+              "label": {
+                "en": "Offline",
+                "fr": "Hors ligne",
+                "de": "Offline",
+                "es": "Sin conexión"
+              }
+            }
           ]
         }
       ],
       "variables": [
         {
-          "key": "target",
+          "key": "state",
           "type": "string",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" }
+          "label": {
+            "en": "New state",
+            "fr": "Nouvel état",
+            "de": "Neuer Zustand",
+            "es": "Nuevo estado"
+          }
         }
       ]
     }
   ],
   "scene_actions": [
     {
-      "key": "identify_device",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "description": {
-        "en": "Make a device signal itself (the demo light blinks).",
-        "fr": "Fait se signaler un appareil (la lampe de démonstration clignote)."
+      "key": "set_night_light",
+      "label": {
+        "en": "Nanit night light",
+        "fr": "Veilleuse Nanit",
+        "de": "Nanit-Nachtlicht",
+        "es": "Luz nocturna Nanit"
       },
-      "timeout_seconds": 15,
+      "description": {
+        "en": "Turn the night light of a camera on or off.",
+        "fr": "Allume ou éteint la veilleuse d'une caméra.",
+        "de": "Schaltet das Nachtlicht einer Kamera ein oder aus.",
+        "es": "Enciende o apaga la luz nocturna de una cámara."
+      },
+      "timeout_seconds": 20,
       "fields": [
         {
-          "key": "device",
+          "key": "camera",
           "type": "select",
           "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
+          "label": {
+            "en": "Camera",
+            "fr": "Caméra",
+            "de": "Kamera",
+            "es": "Cámara"
+          },
+          "required": true
+        },
+        {
+          "key": "state",
+          "type": "select",
+          "label": {
+            "en": "Night light",
+            "fr": "Veilleuse",
+            "de": "Nachtlicht",
+            "es": "Luz nocturna"
+          },
+          "options": [
+            {
+              "value": "on",
+              "label": {
+                "en": "On",
+                "fr": "Allumé",
+                "de": "An",
+                "es": "Encendido"
+              }
+            },
+            {
+              "value": "off",
+              "label": {
+                "en": "Off",
+                "fr": "Éteint",
+                "de": "Aus",
+                "es": "Apagado"
+              }
+            }
+          ],
+          "required": true,
+          "default": "on"
+        },
+        {
+          "key": "brightness",
+          "type": "number",
+          "label": {
+            "en": "Brightness (%)",
+            "fr": "Luminosité (%)",
+            "de": "Helligkeit (%)",
+            "es": "Brillo (%)"
+          },
+          "description": {
+            "en": "Optional, when turning on.",
+            "fr": "Facultatif, à l'allumage.",
+            "de": "Optional, beim Einschalten.",
+            "es": "Opcional, al encender."
+          },
+          "min": 0,
+          "max": 100
+        }
+      ],
+      "outputs": [
+        {
+          "key": "night_light",
+          "type": "boolean",
+          "label": {
+            "en": "Night light on",
+            "fr": "Veilleuse allumée",
+            "de": "Nachtlicht an",
+            "es": "Luz nocturna encendida"
+          }
+        },
+        {
+          "key": "brightness",
+          "type": "number",
+          "label": {
+            "en": "Brightness (%)",
+            "fr": "Luminosité (%)",
+            "de": "Helligkeit (%)",
+            "es": "Brillo (%)"
+          }
+        }
+      ]
+    },
+    {
+      "key": "set_camera_power",
+      "label": {
+        "en": "Nanit camera on/off",
+        "fr": "Caméra Nanit allumée/en veille",
+        "de": "Nanit-Kamera an/aus",
+        "es": "Cámara Nanit encendida/apagada"
+      },
+      "description": {
+        "en": "Wake the camera up, or put it to sleep (no monitoring while asleep).",
+        "fr": "Réveille la caméra ou la met en veille (plus de surveillance en veille).",
+        "de": "Weckt die Kamera oder versetzt sie in den Ruhemodus (keine Überwachung).",
+        "es": "Despierta la cámara o la pone en reposo (sin vigilancia en reposo)."
+      },
+      "timeout_seconds": 20,
+      "fields": [
+        {
+          "key": "camera",
+          "type": "select",
+          "source": "devices",
+          "label": {
+            "en": "Camera",
+            "fr": "Caméra",
+            "de": "Kamera",
+            "es": "Cámara"
+          },
+          "required": true
+        },
+        {
+          "key": "state",
+          "type": "select",
+          "label": {
+            "en": "Camera",
+            "fr": "Caméra",
+            "de": "Kamera",
+            "es": "Cámara"
+          },
+          "options": [
+            {
+              "value": "on",
+              "label": {
+                "en": "Awake",
+                "fr": "Allumée",
+                "de": "Wach",
+                "es": "Despierta"
+              }
+            },
+            {
+              "value": "off",
+              "label": {
+                "en": "Asleep",
+                "fr": "En veille",
+                "de": "Ruhemodus",
+                "es": "En reposo"
+              }
+            }
+          ],
+          "required": true,
+          "default": "on"
+        }
+      ],
+      "outputs": [
+        {
+          "key": "camera_on",
+          "type": "boolean",
+          "label": {
+            "en": "Camera awake",
+            "fr": "Caméra allumée",
+            "de": "Kamera wach",
+            "es": "Cámara despierta"
+          }
+        }
+      ]
+    },
+    {
+      "key": "refresh_readings",
+      "label": {
+        "en": "Read the Nanit sensors",
+        "fr": "Lire les capteurs Nanit",
+        "de": "Nanit-Sensoren lesen",
+        "es": "Leer los sensores Nanit"
+      },
+      "description": {
+        "en": "Ask the camera for fresh temperature, humidity and light readings.",
+        "fr": "Demande à la caméra des mesures fraîches de température, humidité et lumière.",
+        "de": "Fragt die Kamera nach aktuellen Temperatur-, Feuchte- und Lichtwerten.",
+        "es": "Pide a la cámara medidas recientes de temperatura, humedad y luz."
+      },
+      "timeout_seconds": 20,
+      "fields": [
+        {
+          "key": "camera",
+          "type": "select",
+          "source": "devices",
+          "label": {
+            "en": "Camera",
+            "fr": "Caméra",
+            "de": "Kamera",
+            "es": "Cámara"
+          },
           "required": true
         }
       ],
       "outputs": [
         {
-          "key": "signalled",
-          "type": "boolean",
-          "label": { "en": "Device signalled", "fr": "Appareil signalé" }
+          "key": "temperature",
+          "type": "number",
+          "label": {
+            "en": "Temperature (°C)",
+            "fr": "Température (°C)",
+            "de": "Temperatur (°C)",
+            "es": "Temperatura (°C)"
+          }
+        },
+        {
+          "key": "humidity",
+          "type": "number",
+          "label": {
+            "en": "Humidity (%)",
+            "fr": "Humidité (%)",
+            "de": "Luftfeuchte (%)",
+            "es": "Humedad (%)"
+          }
+        },
+        {
+          "key": "light",
+          "type": "number",
+          "label": {
+            "en": "Light level (lux)",
+            "fr": "Luminosité (lux)",
+            "de": "Helligkeit (Lux)",
+            "es": "Luz (lux)"
+          }
         }
       ]
     }
   ],
   "widgets": [
     {
-      "key": "demo_status",
-      "label": { "en": "Demo status", "fr": "État de la démo" },
-      "description": {
-        "en": "Live temperature and plug power, plug connection and observed location.",
-        "fr": "Température et puissance en direct, connexion de la prise, position observée."
+      "key": "nursery",
+      "label": {
+        "en": "Nanit nursery",
+        "fr": "Chambre Nanit",
+        "de": "Nanit-Kinderzimmer",
+        "es": "Cuarto Nanit"
       },
-      "icon": "activity",
-      "action_timeout_seconds": 15
+      "description": {
+        "en": "Temperature, humidity, camera, motion and sound, night light button.",
+        "fr": "Température, humidité, caméra, mouvements et sons, bouton de veilleuse.",
+        "de": "Temperatur, Feuchte, Kamera, Bewegung und Geräusche, Nachtlicht-Taste.",
+        "es": "Temperatura, humedad, cámara, movimiento y sonido, botón de luz nocturna."
+      },
+      "icon": "moon",
+      "settings": [
+        {
+          "key": "camera",
+          "type": "select",
+          "source": "devices",
+          "label": {
+            "en": "Camera",
+            "fr": "Caméra",
+            "de": "Kamera",
+            "es": "Cámara"
+          },
+          "required": true
+        }
+      ],
+      "action_timeout_seconds": 20
     }
   ]
 }

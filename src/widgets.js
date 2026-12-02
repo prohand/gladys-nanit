@@ -1,169 +1,205 @@
 // -----------------------------------------------------------------------------
 // Dashboard widgets (SDK v0.14+, Gladys 5.1+).
 //
-// A widget puts the integration's own data on the Gladys dashboard without a
-// dedicated core widget. The manifest `widgets` field declares its identity
-// (key, label, icon, optional per-instance `settings`); at runtime the
-// integration returns a DECLARATIVE content — `text`, `value`, `gauge`,
-// `status`, `chart`, `card-list`, `image`, `button` — that the core renders
-// with its own theme, dark mode and translations. No HTML, no CSS.
+// `nursery`: the essentials of one Nanit camera on the dashboard — live
+// temperature and humidity tiles, the camera / night light / motion / sound
+// status, and two buttons (night light, camera on/off).
 //
-// Each entry of WIDGETS is keyed by the widget `key` and exposes:
-//   - get(gladys, { settings, language, units, config }): the content,
-//     registered by index.js with `gladys.onWidgetGet(key, ...)`;
-//   - action(gladys, { actionKey, params, settings, config }) (optional): a
-//     tapped `button` carrying an `action`, registered with
-//     `gladys.onWidgetAction`.
-//
-// Check your contents in the tests with `validateWidgetContent` (exported by
-// the SDK, see test/widgets.test.js), or run with DEBUG=gladys-integration-sdk
-// to have the SDK log every violation of the vocabulary and the budget.
+// Each entry of WIDGETS is keyed by the widget `key` of the manifest and
+// exposes `get(hub, { settings, language })` (registered with onWidgetGet)
+// and `action(hub, { actionKey, params, settings })` (onWidgetAction).
+// The device-bound tiles follow the published states in real time; the
+// status rows are refreshed with `requestWidgetRefresh` when they change.
 // -----------------------------------------------------------------------------
 
-import {
-  createLogger,
-  DEVICE_FEATURE_CATEGORIES,
-  DEVICE_TRANSPORTS,
-  WIDGET_COLORS,
-} from '@gladysassistant/integration-sdk';
-import { identifyDevice } from './devices/index.js';
-import { weatherStation } from './devices/weatherStation.js';
-import { plug } from './devices/plug.js';
-import { light } from './devices/light.js';
+import { WIDGET_COLORS, createLogger } from '@gladysassistant/integration-sdk';
+import { FEATURE, cameraIds, cameraUidFromExternalId } from './devices/camera.js';
 
 const logger = createLogger({ name: 'widgets' });
 
-// Widget key, as declared in the manifest `widgets` field.
-export const DEMO_STATUS_WIDGET = 'demo_status';
+export const NURSERY_WIDGET = 'nursery';
 
-// Keys of the `button` actions the demo_status content declares.
-const DEMO_STATUS_ACTIONS = { IDENTIFY_LIGHT: 'identify_light' };
+export const NURSERY_ACTIONS = { NIGHT_LIGHT: 'night_light', CAMERA_POWER: 'camera_power' };
 
-// How the plug transport reads in the status list.
-const TRANSPORT_STATUS = {
-  [DEVICE_TRANSPORTS.LOCAL]: { value: { en: 'Local', fr: 'Locale' }, color: WIDGET_COLORS.SUCCESS },
-  [DEVICE_TRANSPORTS.CLOUD]: { value: { en: 'Cloud', fr: 'Cloud' }, color: WIDGET_COLORS.INFO },
-  [DEVICE_TRANSPORTS.UNREACHABLE]: {
-    value: { en: 'Unreachable', fr: 'Injoignable' },
-    color: WIDGET_COLORS.DANGER,
+const TEXTS = {
+  noCamera: {
+    en: 'Choose a Nanit camera in the widget settings, and sign in to Nanit in the integration.',
+    fr: "Choisissez une caméra Nanit dans les réglages du widget, et connectez-vous à Nanit dans l'intégration.",
+    de: 'Wählen Sie eine Nanit-Kamera in den Widget-Einstellungen und melden Sie sich in der Integration bei Nanit an.',
+    es: 'Elija una cámara Nanit en los ajustes del widget e inicie sesión en Nanit en la integración.',
   },
+  temperature: { en: 'Temperature', fr: 'Température', de: 'Temperatur', es: 'Temperatura' },
+  humidity: { en: 'Humidity', fr: 'Humidité', de: 'Feuchtigkeit', es: 'Humedad' },
+  camera: { en: 'Camera', fr: 'Caméra', de: 'Kamera', es: 'Cámara' },
+  nightLight: { en: 'Night light', fr: 'Veilleuse', de: 'Nachtlicht', es: 'Luz nocturna' },
+  motion: {
+    en: 'Last motion',
+    fr: 'Dernier mouvement',
+    de: 'Letzte Bewegung',
+    es: 'Último movimiento',
+  },
+  sound: { en: 'Last sound', fr: 'Dernier son', de: 'Letztes Geräusch', es: 'Último sonido' },
+  online: { en: 'Online', fr: 'En ligne', de: 'Online', es: 'En línea' },
+  offline: { en: 'Offline', fr: 'Hors ligne', de: 'Offline', es: 'Sin conexión' },
+  asleep: { en: 'Asleep', fr: 'En veille', de: 'Im Ruhemodus', es: 'En reposo' },
+  connecting: { en: 'Connecting…', fr: 'Connexion…', de: 'Verbindung…', es: 'Conectando…' },
+  on: { en: 'On', fr: 'Allumée', de: 'An', es: 'Encendida' },
+  off: { en: 'Off', fr: 'Éteinte', de: 'Aus', es: 'Apagada' },
+  unknown: { en: 'Unknown', fr: 'Inconnu', de: 'Unbekannt', es: 'Desconocido' },
+  none: {
+    en: 'None recently',
+    fr: 'Aucun récemment',
+    de: 'Keine kürzlich',
+    es: 'Ninguno reciente',
+  },
+  lightOn: { en: 'Light on', fr: 'Allumer', de: 'Licht an', es: 'Encender' },
+  lightOff: { en: 'Light off', fr: 'Éteindre', de: 'Licht aus', es: 'Apagar' },
+  wake: { en: 'Wake camera', fr: 'Réveiller', de: 'Kamera wecken', es: 'Despertar' },
+  sleep: { en: 'Camera to sleep', fr: 'Mettre en veille', de: 'Ruhemodus', es: 'Poner en reposo' },
+  done: { en: 'Done', fr: 'C’est fait', de: 'Erledigt', es: 'Hecho' },
 };
 
-// A live tile references a feature by its external_id: read it from the
-// discovery payload itself, so the widget and the device never disagree.
-function featureExternalId(gladys, config, blueprint, category) {
-  const device = blueprint.buildDevice(gladys, config);
-  return device.features.find((feature) => feature.category === category).external_id;
+function text(key, language) {
+  return TEXTS[key][language] ?? TEXTS[key].en;
 }
 
-function plugConnectionStatus(gladys, config) {
-  const { transport, degraded } = plug.transport(gladys, config);
-  const { value, color } = TRANSPORT_STATUS[transport];
-  if (degraded) {
-    return {
-      value: { en: `${value.en} (degraded mode)`, fr: `${value.fr} (mode dégradé)` },
-      color: WIDGET_COLORS.WARNING,
-    };
+/** "5 min ago" in the user's language. */
+export function timeAgo(seconds, nowMs, language) {
+  const minutes = Math.max(0, Math.round((nowMs / 1000 - seconds) / 60));
+  if (minutes < 60) {
+    return (
+      {
+        en: `${minutes} min ago`,
+        fr: `il y a ${minutes} min`,
+        de: `vor ${minutes} Min.`,
+        es: `hace ${minutes} min`,
+      }[language] ?? `${minutes} min ago`
+    );
   }
-  return { value, color };
+  const hours = Math.round(minutes / 60);
+  return (
+    {
+      en: `${hours} h ago`,
+      fr: `il y a ${hours} h`,
+      de: `vor ${hours} Std.`,
+      es: `hace ${hours} h`,
+    }[language] ?? `${hours} h ago`
+  );
+}
+
+function cameraStatus(summary, language) {
+  if (summary.online === false) {
+    return { value: text('offline', language), color: WIDGET_COLORS.DANGER };
+  }
+  if (summary.state.sleepMode)
+    return { value: text('asleep', language), color: WIDGET_COLORS.WARNING };
+  if (summary.online) return { value: text('online', language), color: WIDGET_COLORS.SUCCESS };
+  return { value: text('connecting', language), color: WIDGET_COLORS.NEUTRAL };
+}
+
+function eventStatus(summary, type, now, language) {
+  const time = summary.lastEventTime[type];
+  if (time === undefined) return { value: text('none', language), color: WIDGET_COLORS.NEUTRAL };
+  return {
+    value: timeAgo(time, now, language),
+    color: summary.state[type] ? WIDGET_COLORS.WARNING : WIDGET_COLORS.NEUTRAL,
+  };
+}
+
+function summaryOrNull(hub, externalId) {
+  try {
+    return hub.cameraSummary(externalId);
+  } catch {
+    return null;
+  }
 }
 
 export const WIDGETS = {
-  [DEMO_STATUS_WIDGET]: {
-    // `settings` holds the per-instance values of the declared `settings`
-    // (none here); `language` and `units` are those of the user viewing the
-    // dashboard, for the values you format yourself. Multi-language objects
-    // (`{ en, fr }`) are picked by the core, like everywhere else.
-    async get(gladys, { config }) {
-      logger.debug(`onWidgetGet <- ${DEMO_STATUS_WIDGET}`);
+  [NURSERY_WIDGET]: {
+    async get(hub, { settings, language = 'en' }) {
+      const now = hub.now();
+      const externalId = settings?.camera;
+      const summary = summaryOrNull(hub, externalId);
+      if (!summary) {
+        return {
+          ttl_seconds: 60,
+          components: [{ type: 'text', text: text('noCamera', language) }],
+        };
+      }
+      const cameraUid = cameraUidFromExternalId(hub.gladys, externalId);
+      const ids = cameraIds(hub.gladys, cameraUid);
+      const { state } = summary;
+      const nightLightKnown = state.nightLight !== undefined;
       return {
-        // Reload policy: the computed parts below only change with the
-        // config, and index.js nudges the widget on every (re)connection and
-        // config update (see refreshWidgets) — the TTL is just a safety net.
-        ttl_seconds: 300,
+        ttl_seconds: 60,
         components: [
-          // Device-bound tiles: LIVE, they follow the published states over
-          // the core's real-time path. No TTL, no nudge involved.
+          { type: 'text', variant: 'heading', text: summary.name.slice(0, 40) },
           {
             type: 'value',
-            label: { en: 'Temperature', fr: 'Température' },
+            label: text('temperature', language),
+            device_feature: ids.feature(FEATURE.TEMPERATURE),
             icon: 'thermometer',
-            device_feature: featureExternalId(
-              gladys,
-              config,
-              weatherStation,
-              DEVICE_FEATURE_CATEGORIES.TEMPERATURE_SENSOR,
-            ),
           },
           {
             type: 'value',
-            label: { en: 'Office plug', fr: 'Prise du bureau' },
-            icon: 'zap',
-            device_feature: featureExternalId(
-              gladys,
-              config,
-              plug,
-              DEVICE_FEATURE_CATEGORIES.ENERGY_SENSOR,
-            ),
+            label: text('humidity', language),
+            device_feature: ids.feature(FEATURE.HUMIDITY),
+            icon: 'droplet',
           },
-          // Computed rows: what the integration knows that no device feature
-          // carries. Served from the core cache until the TTL or a nudge.
           {
             type: 'status',
             items: [
+              { label: text('camera', language), ...cameraStatus(summary, language) },
               {
-                label: { en: 'Plug connection', fr: 'Connexion de la prise' },
-                icon: 'wifi',
-                ...plugConnectionStatus(gladys, config),
+                label: text('nightLight', language),
+                value: text(
+                  !nightLightKnown ? 'unknown' : state.nightLight ? 'on' : 'off',
+                  language,
+                ),
+                color: state.nightLight ? WIDGET_COLORS.INFO : WIDGET_COLORS.NEUTRAL,
               },
-              {
-                label: { en: 'Observed location', fr: 'Position observée' },
-                icon: 'map-pin',
-                value: `${config.latitude.toFixed(2)}, ${config.longitude.toFixed(2)}`,
-                color: WIDGET_COLORS.NEUTRAL,
-              },
+              { label: text('motion', language), ...eventStatus(summary, 'motion', now, language) },
+              { label: text('sound', language), ...eventStatus(summary, 'sound', now, language) },
             ],
           },
-          // `params` are declared HERE and sent back as-is: the handler never
-          // receives user input (a dashboard can hang on a public wall).
           {
             type: 'button',
-            label: { en: 'Identify the light', fr: 'Identifier la lampe' },
-            icon: 'eye',
+            label: text(state.nightLight ? 'lightOff' : 'lightOn', language),
+            icon: 'moon',
+            style: 'primary',
+            action: { key: NURSERY_ACTIONS.NIGHT_LIGHT, params: { on: !state.nightLight } },
+          },
+          {
+            type: 'button',
+            label: text(state.sleepMode ? 'wake' : 'sleep', language),
+            icon: 'power',
             style: 'secondary',
             action: {
-              key: DEMO_STATUS_ACTIONS.IDENTIFY_LIGHT,
-              params: { device: light.deviceExternalId(gladys) },
+              key: NURSERY_ACTIONS.CAMERA_POWER,
+              params: { on: Boolean(state.sleepMode) },
+              // Putting the camera to sleep stops the monitoring: ask first.
+              confirm: !state.sleepMode,
             },
           },
         ],
       };
     },
 
-    // Resolve an optional toast (string or multi-language object, ≤ 200
-    // characters). After a successful action the core drops the cached
-    // content and every open dashboard refetches it: no nudge needed.
-    async action(gladys, { actionKey, params, config }) {
-      logger.info(`onWidgetAction <- ${DEMO_STATUS_WIDGET}.${actionKey}`);
-      if (actionKey === DEMO_STATUS_ACTIONS.IDENTIFY_LIGHT) {
-        return identifyDevice(gladys, params.device, config);
+    async action(hub, { actionKey, params, settings }) {
+      logger.info(`Widget action ${actionKey} <- ${settings?.camera}`);
+      if (actionKey === NURSERY_ACTIONS.NIGHT_LIGHT) {
+        await hub.setNightLight(settings.camera, Boolean(params?.on));
+      } else if (actionKey === NURSERY_ACTIONS.CAMERA_POWER) {
+        await hub.setCameraPower(settings.camera, Boolean(params?.on));
+      } else {
+        throw new Error(`Unknown widget action: ${actionKey}`);
       }
-      // Throwing acks the action as failed: the message reaches the user.
-      throw new Error(`Unknown widget action: ${actionKey}`);
+      return TEXTS.done;
     },
   },
 };
 
-/**
- * Freshness nudge: ask the core to re-pull every widget NOW instead of
- * waiting for the content TTL. Call it when you KNOW a computed content
- * changed (here: the config, which drives the plug transport and the observed
- * location) — and after every (re)connection, since the nudges are
- * fire-and-forget: rate-limited core-side to 1 per 10 s per widget, dropped
- * silently while disconnected.
- */
+/** Nudge open dashboards: the status rows changed. Rate-limited core-side. */
 export function refreshWidgets(gladys) {
-  for (const key of Object.keys(WIDGETS)) {
-    gladys.requestWidgetRefresh(key);
-  }
+  for (const key of Object.keys(WIDGETS)) gladys.requestWidgetRefresh(key);
 }

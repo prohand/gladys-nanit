@@ -13,5 +13,21 @@ the notes of the version's GitHub Release.
 ### Added
 
 - First version of the Nanit integration, created from the Gladys JavaScript template.
+- Sign-in to the Nanit cloud with the account e-mail, password and the verification code
+  Nanit sends (SMS or e-mail); the session is stored and renewed on its own.
+- One device per Nanit camera: nursery temperature, humidity and light level, motion and
+  sound detection, night light (on/off, brightness) and camera power (sleep mode).
+- Scene triggers: motion detected, sound detected, camera online or offline.
+- Scene actions: night light, camera on/off, read the sensors.
+- "Nanit nursery" dashboard widget, with night light and camera power buttons.
+- Documentation in English, French, German and Spanish.
+
+### Changed
+
+- `@gladysassistant/integration-sdk` checked at its latest version, 0.16.1.
+
+### Removed
+
+- The template's example devices, weather driver and their tests.
 
 [Unreleased]: https://github.com/prohand/gladys-nanit/commits/main
