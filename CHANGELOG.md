@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-22
+
 ### Fixed
 
 - An error of Gladys while the connection status is reported (restart, too many
@@ -37,5 +39,6 @@ the notes of the version's GitHub Release.
 
 - The template's example devices, weather driver and their tests.
 
-[Unreleased]: https://github.com/prohand/gladys-nanit/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/prohand/gladys-nanit/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/prohand/gladys-nanit/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/prohand/gladys-nanit/releases/tag/v1.1.0
