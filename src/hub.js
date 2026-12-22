@@ -155,7 +155,7 @@ export class NanitHub {
     this.config = config;
     this.session = this.sessionFromConfig(config);
     if (!this.session) {
-      await this.gladys.setConnectionStatus(false, MESSAGES.notSignedIn);
+      await this.reportStatus(false, MESSAGES.notSignedIn);
       return;
     }
     await this.startSession();
@@ -191,7 +191,7 @@ export class NanitHub {
     if (config[SESSION_KEYS.ACCESS_TOKEN] || config[SESSION_KEYS.REFRESH_TOKEN]) {
       await this.persistSession();
     }
-    await this.gladys.setConnectionStatus(false, MESSAGES.notSignedIn);
+    await this.reportStatus(false, MESSAGES.notSignedIn);
   }
 
   sessionFromConfig(config) {
@@ -216,7 +216,7 @@ export class NanitHub {
         return;
       }
       logger.warn(`Nanit unreachable at start: ${err.message}`);
-      await this.gladys.setConnectionStatus(false, MESSAGES.unreachable);
+      await this.reportStatus(false, MESSAGES.unreachable);
     }
     this.running = true;
     this.intervals.push(
@@ -299,12 +299,24 @@ export class NanitHub {
     }
   }
 
+  /**
+   * Never throws: called from timers nobody awaits, where a Gladys that is
+   * restarting would otherwise stop the container.
+   */
+  async reportStatus(connected, message) {
+    try {
+      await this.gladys.setConnectionStatus(connected, message);
+    } catch (err) {
+      logger.warn(`Could not report the connection status: ${err.message}`);
+    }
+  }
+
   async signOut() {
     logger.warn('Nanit refused the session: sign in again');
     this.stop();
     this.session = null;
     await this.persistSession();
-    await this.gladys.setConnectionStatus(false, MESSAGES.sessionExpired);
+    await this.reportStatus(false, MESSAGES.sessionExpired);
   }
 
   /** A valid access token, refreshed when it is about to expire. */
@@ -366,7 +378,7 @@ export class NanitHub {
       }
     }
     this.babiesLoaded = true;
-    await this.gladys.setConnectionStatus(true, connectedMessage(babies.length));
+    await this.reportStatus(true, connectedMessage(babies.length));
   }
 
   buildDevices() {

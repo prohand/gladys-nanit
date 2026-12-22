@@ -338,3 +338,17 @@ test('the Gladys disconnection stops the cameras', async () => {
   await gladys.disconnect();
   assert.equal(hub.cameras.size, 0);
 });
+
+test('a Gladys that refuses the status during a poll stops nothing', async () => {
+  const { gladys, hub, api, clock } = await setup();
+  api.getEvents = async () => {
+    throw new NanitAuthError('refused');
+  };
+  gladys.setConnectionStatus = async () => {
+    throw new Error('Gladys is restarting');
+  };
+  // The runner fails the test on an unhandled rejection.
+  await clock.tick(EVENTS_POLL_INTERVAL_MS);
+  assert.equal(hub.session, null, 'signed out');
+  hub.stop();
+});
